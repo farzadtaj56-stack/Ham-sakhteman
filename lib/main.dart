@@ -1,73 +1,112 @@
 
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
-const blue = Color(0xFF3157D5), ink = Color(0xFF172554), green = Color(0xFF059669);
-void main() => runApp(const App());
-class App extends StatelessWidget {
+const blue=Color(0xFF3157D5), ink=Color(0xFF172554), green=Color(0xFF059669), red=Color(0xFFDC562E);
+void main()=>runApp(const App());
+class App extends StatelessWidget{
  const App({super.key});
- @override Widget build(BuildContext context) => MaterialApp(debugShowCheckedModeBanner:false,title:'هم‌ساختمان',theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:blue),scaffoldBackgroundColor:const Color(0xFFF3F6FC)),home:const Manager());
+ @override Widget build(BuildContext context)=>MaterialApp(debugShowCheckedModeBanner:false,title:'هم‌ساختمان',theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:blue),scaffoldBackgroundColor:const Color(0xFFF3F6FC)),home:const Manager());
 }
-class Manager extends StatefulWidget { const Manager({super.key}); @override State<Manager> createState()=>_ManagerState(); }
-class _ManagerState extends State<Manager> {
- int tab=0; bool loading=true;
- List<Map<String,dynamic>> units=[]; List<Map<String,dynamic>> entries=[];
+class Manager extends StatefulWidget{const Manager({super.key});@override State<Manager> createState()=>_ManagerState();}
+class _ManagerState extends State<Manager>{
+ int tab=0;bool loading=true;List<Map<String,dynamic>> units=[];List<Map<String,dynamic>> entries=[];
  @override void initState(){super.initState();load();}
- Future<void> load() async {
-  final p=await SharedPreferences.getInstance(); final a=p.getString('units_v2'),b=p.getString('entries_v2');
+ int n(dynamic v)=>(v as num?)?.toInt()??0;
+ Future<void> load()async{
+  final p=await SharedPreferences.getInstance();final a=p.getString('units_v2'),b=p.getString('entries_v2');
   units=a==null?List.generate(12,(i)=>{'number':i+1,'owner':'','resident':'','phone':'','charge':1200000,'paid':0}):List<Map<String,dynamic>>.from((jsonDecode(a) as List).map((e)=>Map<String,dynamic>.from(e)));
   entries=b==null?[]:List<Map<String,dynamic>>.from((jsonDecode(b) as List).map((e)=>Map<String,dynamic>.from(e)));
   if(mounted)setState(()=>loading=false);
  }
- Future<void> save() async {final p=await SharedPreferences.getInstance();await p.setString('units_v2',jsonEncode(units));await p.setString('entries_v2',jsonEncode(entries));}
- int numOf(dynamic x)=>(x as num).toInt();
- int get debt=>units.fold(0,(s,u)=>s+((numOf(u['charge'])-numOf(u['paid'])).clamp(0,1<<60)));
- int get paid=>units.fold(0,(s,u)=>s+numOf(u['paid']));
- int get costs=>entries.where((e)=>e['kind']=='expense').fold(0,(s,e)=>s+numOf(e['amount']));
- int get incomes=>entries.where((e)=>e['kind']=='income').fold(0,(s,e)=>s+numOf(e['amount']));
- String money(int n)=>n.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(m)=>m[1]!+',');
+ Future<void> save()async{final p=await SharedPreferences.getInstance();await p.setString('units_v2',jsonEncode(units));await p.setString('entries_v2',jsonEncode(entries));}
+ int get incomes=>entries.where((e)=>e['kind']=='income').fold(0,(s,e)=>s+n(e['amount']));
+ int get costs=>entries.where((e)=>e['kind']=='expense').fold(0,(s,e)=>s+n(e['amount']));
+ int get balance=>incomes-costs;
+ int get billed=>units.fold(0,(s,u)=>s+n(u['charge']));
+ int get collected=>units.fold(0,(s,u)=>s+n(u['paid']));
+ int get receivable=>units.fold(0,(s,u)=>s+(n(u['charge'])-n(u['paid'])).clamp(0,1<<60));
+ String money(int v)=>v.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(m)=>m[1]+',');
+ String dateOf(dynamic raw){if(raw==null)return 'تاریخ ثبت نشده';final d=DateTime.fromMillisecondsSinceEpoch(n(raw)).toLocal();return d.year.toString()+'/'+d.month.toString().padLeft(2,'0')+'/'+d.day.toString().padLeft(2,'0')+'  '+d.hour.toString().padLeft(2,'0')+':'+d.minute.toString().padLeft(2,'0');}
+ void toast(String s){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  @override Widget build(BuildContext context){
-  final pages=[home(),unitPage(),financePage(),morePage()];
-  return Directionality(textDirection:TextDirection.rtl,child:Scaffold(appBar:AppBar(backgroundColor:Colors.white,title:const Row(children:[Icon(Icons.apartment,color:blue),SizedBox(width:8),Text('هم‌ساختمان',style:TextStyle(color:ink,fontWeight:FontWeight.bold))])),body:loading?const Center(child:CircularProgressIndicator()):SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[NavigationDestination(icon:Icon(Icons.home_outlined),label:'خانه'),NavigationDestination(icon:Icon(Icons.people_outline),label:'واحدها'),NavigationDestination(icon:Icon(Icons.account_balance_wallet_outlined),label:'مالی'),NavigationDestination(icon:Icon(Icons.grid_view),label:'بیشتر')])));
+  final pages=[home(),unitPage(),cashPage(),balanceSheet(),morePage()];
+  return Directionality(textDirection:TextDirection.rtl,child:Scaffold(appBar:AppBar(backgroundColor:Colors.white,title:const Row(children:[Icon(Icons.apartment,color:blue),SizedBox(width:8),Text('هم‌ساختمان',style:TextStyle(color:ink,fontWeight:FontWeight.bold))])),body:loading?const Center(child:CircularProgressIndicator()):SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
+   NavigationDestination(icon:Icon(Icons.home_outlined),label:'خانه'),NavigationDestination(icon:Icon(Icons.people_outline),label:'واحدها'),NavigationDestination(icon:Icon(Icons.account_balance_wallet_outlined),label:'صندوق'),NavigationDestination(icon:Icon(Icons.assessment_outlined),label:'بیلان'),NavigationDestination(icon:Icon(Icons.grid_view),label:'بیشتر') ])));
  }
- Widget stat(String t,int v,Color c)=>Expanded(child:Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(Icons.account_balance_wallet,color:c),Text(t,style:const TextStyle(fontSize:12)),Text(money(v),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18,color:ink)),const Text('تومان')]))));
- Widget tile(String t,String s,IconData i,VoidCallback f)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:Icon(i,color:blue),title:Text(t,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(s),trailing:const Icon(Icons.chevron_left),onTap:f));
+ Widget stat(String title,int value,Color color,{String unit='تومان'})=>Expanded(child:Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(Icons.account_balance_wallet,color:color),const SizedBox(height:5),Text(title,style:const TextStyle(fontSize:12)),Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17,color:ink)),Text(unit,style:const TextStyle(fontSize:11,color:Colors.black54))]))));
+ Widget tile(String title,String subtitle,IconData icon,VoidCallback action)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:Icon(icon,color:blue),title:Text(title,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(subtitle),trailing:const Icon(Icons.chevron_left),onTap:action));
+ Widget header(String title)=>Padding(padding:const EdgeInsets.only(bottom:12),child:Text(title,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:ink)));
  Widget home()=>ListView(padding:const EdgeInsets.all(16),children:[
-  Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF1D4ED8),Color(0xFF7C3AED)]),borderRadius:BorderRadius.circular(22)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('پنل مدیریت ساختمان',style:TextStyle(color:Colors.white70)),SizedBox(height:8),Text('ساختمان هم‌ساختمان',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text('۱۲ واحد • ۴ طبقه',style:TextStyle(color:Colors.white))])),
-  const SizedBox(height:14),Row(children:[stat('بدهی واحدها',debt,Colors.deepOrange),stat('پرداخت واحدها',paid,green)]),Row(children:[stat('درآمد ثبت‌شده',incomes,blue),stat('هزینه ثبت‌شده',costs,Colors.purple)]),
-  const SizedBox(height:12),tile('ویرایش واحدها','مالک، ساکن، تلفن، شارژ و پرداخت',Icons.edit,()=>setState(()=>tab=1)),tile('ثبت درآمد یا هزینه','افزودن تراکنش به دفتر مالی',Icons.add_card,entryDialog),tile('تعیین شارژ همه واحدها','ویرایش گروهی مبلغ شارژ',Icons.receipt_long,bulkDialog),
-  const Padding(padding:EdgeInsets.all(12),child:Text('اطلاعات فعلاً فقط روی همین گوشی ذخیره می‌شود و با گوشی ساکنان همگام نیست.',style:TextStyle(color:Colors.black54,fontSize:12)))
+  Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF1D4ED8),Color(0xFF7C3AED)]),borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('پنل مدیریت ساختمان',style:TextStyle(color:Colors.white70)),const SizedBox(height:8),const Text('ساختمان هم‌ساختمان',style:TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),Text(units.length.toString()+' واحد • موجودی صندوق: '+money(balance)+' تومان',style:const TextStyle(color:Colors.white))])),
+  const SizedBox(height:14),Row(children:[stat('موجودی صندوق',balance,balance>=0?green:red),stat('بدهی شارژ واحدها',receivable,red)]),Row(children:[stat('کل درآمد',incomes,green),stat('کل هزینه',costs,red)]),
+  const SizedBox(height:12),tile('صندوق ساختمان','موجودی و تمام دریافت‌ها و پرداخت‌ها',Icons.account_balance,()=>setState(()=>tab=2)),tile('بیلان ساختمان','خلاصه درآمد، هزینه و مطالبات',Icons.assessment,()=>setState(()=>tab=3)),tile('ثبت درآمد یا هزینه','ثبت در صندوق و دفتر مالی',Icons.add_card,entryDialog),tile('پشتیبان‌گیری','تهیه فایل پشتیبان از اطلاعات',Icons.backup,backup),
+  const Padding(padding:EdgeInsets.all(12),child:Text('اطلاعات روی همین گوشی ذخیره می‌شود. فایل پشتیبان را در جای امن نگه دارید.',style:TextStyle(color:Colors.black54,fontSize:12)))
  ]);
  Widget unitPage()=>ListView(padding:const EdgeInsets.all(16),children:[
-  Row(children:[const Expanded(child:Text('واحدهای ساختمان',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:ink))),IconButton(onPressed:bulkDialog,icon:const Icon(Icons.price_change,color:blue))]),
-  const Text('برای ویرایش، واحد موردنظر را انتخاب کنید.'),
-  ...units.asMap().entries.map((x){final u=x.value;final d=(numOf(u['charge'])-numOf(u['paid'])).clamp(0,1<<60);final resident=(u['resident'] as String);return Card(color:Colors.white,elevation:0,child:ListTile(leading:CircleAvatar(child:Text(u['number'].toString())),title:Text('واحد '+u['number'].toString()+' • '+(resident.isEmpty?'بدون نام ساکن':resident)),subtitle:Text('شارژ: '+money(numOf(u['charge']))+' | پرداخت: '+money(numOf(u['paid']))+' تومان\n'+(d>0?'بدهی: '+money(d):'تسویه شده')),isThreeLine:true,trailing:const Icon(Icons.edit,color:blue),onTap:()=>unitDialog(x.key)));}),
+  Row(children:[Expanded(child:header('واحدهای ساختمان')),IconButton(onPressed:bulkDialog,icon:const Icon(Icons.price_change,color:blue))]),const Text('برای ویرایش مشخصات یا ثبت دریافت شارژ، واحد را انتخاب کنید.'),
+  ...units.asMap().entries.map((x){final u=x.value;final d=(n(u['charge'])-n(u['paid'])).clamp(0,1<<60);final resident=(u['resident']??'').toString();return Card(color:Colors.white,elevation:0,child:ListTile(leading:CircleAvatar(child:Text(u['number'].toString())),title:Text('واحد '+u['number'].toString()+' • '+(resident.isEmpty?'بدون نام ساکن':resident)),subtitle:Text('شارژ: '+money(n(u['charge']))+' | پرداخت: '+money(n(u['paid']))+' تومان\n'+(d>0?'بدهی: '+money(d)+' تومان':'تسویه شده')),isThreeLine:true,trailing:const Icon(Icons.edit,color:blue),onTap:()=>unitDialog(x.key)));}),
   OutlinedButton.icon(onPressed:addUnit,icon:const Icon(Icons.add),label:const Text('افزودن واحد'))
  ]);
- TextEditingController fieldController(String value)=>TextEditingController(text:value);
+ TextEditingController ctrl(String value)=>TextEditingController(text:value);
  Widget field(TextEditingController c,String label,{TextInputType type=TextInputType.text})=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,keyboardType:type,decoration:InputDecoration(labelText:label,border:const OutlineInputBorder(),isDense:true)));
  int parse(String s)=>int.tryParse(s.replaceAll(',','').replaceAll('٬','').trim())??0;
- Future<void> unitDialog(int i) async {
-  final u=units[i];final owner=fieldController(u['owner']??'');final resident=fieldController(u['resident']??'');final phone=fieldController(u['phone']??'');final charge=fieldController(u['charge'].toString());final paidC=fieldController(u['paid'].toString());
-  await showDialog(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:Text('ویرایش واحد '+u['number'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(owner,'نام مالک'),field(resident,'نام ساکن / مستأجر'),field(phone,'شماره موبایل',type:TextInputType.phone),field(charge,'شارژ ماهانه (تومان)',type:TextInputType.number),field(paidC,'مبلغ پرداخت‌شده (تومان)',type:TextInputType.number)])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{units[i]={'number':u['number'],'owner':owner.text.trim(),'resident':resident.text.trim(),'phone':phone.text.trim(),'charge':parse(charge.text),'paid':parse(paidC.text)};await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);},child:const Text('ذخیره'))])));
+ Future<void> unitDialog(int i)async{
+  final u=units[i];final owner=ctrl(u['owner']??'');final resident=ctrl(u['resident']??'');final phone=ctrl(u['phone']??'');final charge=ctrl(u['charge'].toString());final paidC=ctrl(u['paid'].toString());
+  await showDialog(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:Text('ویرایش واحد '+u['number'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(owner,'نام مالک'),field(resident,'نام ساکن / مستأجر'),field(phone,'شماره موبایل',type:TextInputType.phone),field(charge,'شارژ ماهانه (تومان)',type:TextInputType.number),field(paidC,'مجموع پرداخت‌شده تا امروز (تومان)',type:TextInputType.number)])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{
+   final oldPaid=n(u['paid']),newPaid=parse(paidC.text),delta=newPaid-oldPaid;
+   units[i]={'number':u['number'],'owner':owner.text.trim(),'resident':resident.text.trim(),'phone':phone.text.trim(),'charge':parse(charge.text),'paid':newPaid};
+   if(delta>0)entries.add({'title':'دریافت شارژ واحد '+u['number'].toString(),'amount':delta,'kind':'income','timestamp':DateTime.now().millisecondsSinceEpoch,'source':'unit'});
+   if(delta<0)entries.add({'title':'اصلاح/برگشت پرداخت واحد '+u['number'].toString(),'amount':-delta,'kind':'expense','timestamp':DateTime.now().millisecondsSinceEpoch,'source':'unit_adjustment'});
+   await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);
+  },child:const Text('ذخیره'))])));
   owner.dispose();resident.dispose();phone.dispose();charge.dispose();paidC.dispose();
  }
  Future<void> addUnit()async{units.add({'number':units.length+1,'owner':'','resident':'','phone':'','charge':0,'paid':0});await save();if(mounted)setState((){});}
- Future<void> bulkDialog()async{
-  final c=fieldController(units.isEmpty?'0':units.first['charge'].toString());
-  await showDialog(context:context,builder:(ctx)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('شارژ همه واحدها'),content:field(c,'مبلغ شارژ (تومان)',type:TextInputType.number),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),FilledButton(onPressed:()async{for(final u in units){u['charge']=parse(c.text);}await save();if(mounted)setState((){});if(ctx.mounted)Navigator.pop(ctx);},child:const Text('ثبت'))])));
-  c.dispose();
- }
- Widget financePage()=>ListView(padding:const EdgeInsets.all(16),children:[
-  const Text('دفتر مالی',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold,color:ink)),Row(children:[stat('درآمد',incomes,green),stat('هزینه',costs,Colors.deepOrange)]),tile('ثبت درآمد یا هزینه','افزودن تراکنش',Icons.add,entryDialog),
-  if(entries.isEmpty)const Padding(padding:EdgeInsets.all(20),child:Text('تراکنشی ثبت نشده است.')),
-  ...entries.asMap().entries.toList().reversed.map((x){final e=x.value;final inc=e['kind']=='income';return Card(color:Colors.white,elevation:0,child:ListTile(leading:Icon(inc?Icons.south:Icons.north,color:inc?green:Colors.deepOrange),title:Text(e['title']),subtitle:Text(inc?'درآمد':'هزینه'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(money(numOf(e['amount']))+' تومان'),IconButton(onPressed:()async{entries.removeAt(x.key);await save();if(mounted)setState((){});},icon:const Icon(Icons.delete_outline,color:Colors.red))])));})
+ Future<void> bulkDialog()async{final c=ctrl(units.isEmpty?'0':units.first['charge'].toString());await showDialog(context:context,builder:(ctx)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('شارژ همه واحدها'),content:field(c,'مبلغ شارژ (تومان)',type:TextInputType.number),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),FilledButton(onPressed:()async{for(final u in units){u['charge']=parse(c.text);}await save();if(mounted)setState((){});if(ctx.mounted)Navigator.pop(ctx);},child:const Text('ثبت'))])));c.dispose();}
+ Widget cashPage()=>ListView(padding:const EdgeInsets.all(16),children:[
+  header('صندوق ساختمان'),
+  Card(color:balance>=0?const Color(0xFFE8F7F0):const Color(0xFFFFEFEB),elevation:0,child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('موجودی فعلی صندوق',style:TextStyle(color:ink)),const SizedBox(height:8),Text(money(balance)+' تومان',style:TextStyle(fontSize:27,fontWeight:FontWeight.bold,color:balance>=0?green:red)),const Text('مجموع دریافت‌ها منهای مجموع پرداخت‌ها',style:TextStyle(fontSize:12,color:Colors.black54))]))),
+  Row(children:[stat('دریافت‌ها',incomes,green),stat('پرداخت‌ها',costs,red)]),
+  Row(children:[Expanded(child:Text('گردش صندوق ('+entries.length.toString()+' مورد)',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),IconButton(onPressed:entryDialog,icon:const Icon(Icons.add_circle,color:blue,size:30))]),
+  if(entries.isEmpty)const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(20),child:Text('هنوز گردش مالی ثبت نشده است.'))),
+  ...entries.asMap().entries.toList().reversed.map((x)=>transactionTile(x.key,x.value))
  ]);
+ Widget transactionTile(int index,Map<String,dynamic> e){final inc=e['kind']=='income';return Card(color:Colors.white,elevation:0,child:ListTile(leading:CircleAvatar(backgroundColor:(inc?green:red).withOpacity(.12),child:Icon(inc?Icons.south:Icons.north,color:inc?green:red)),title:Text((e['title']??'بدون شرح').toString()),subtitle:Text((inc?'دریافت':'پرداخت')+' • '+dateOf(e['timestamp'])),isThreeLine:true,trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text((inc?'+':'−')+money(n(e['amount'])),style:TextStyle(fontWeight:FontWeight.bold,color:inc?green:red)),const Text('تومان',style:TextStyle(fontSize:10))]),onLongPress:()=>deleteEntry(index));}
+ Future<void> deleteEntry(int i)async{final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('حذف تراکنش'),content:const Text('این مورد از صندوق حذف شود؟ موجودی صندوق نیز تغییر می‌کند.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حذف'))]));if(ok==true){entries.removeAt(i);await save();if(mounted)setState((){});}}
+ Widget balanceSheet()=>ListView(padding:const EdgeInsets.all(16),children:[
+  header('بیلان مالی ساختمان'),
+  Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[
+   const Text('خلاصه وضعیت مالی',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold,color:ink)),const Divider(),
+   line('موجودی صندوق',balance,balance>=0?green:red),line('جمع کل درآمدها',incomes,green),line('جمع کل هزینه‌ها',costs,red),const Divider(),
+   line('شارژ تعیین‌شده واحدها',billed,ink),line('مبالغ پرداخت‌شده واحدها',collected,green),line('مانده مطالبات شارژ',receivable,red),
+   const Divider(),line('تعداد واحدها',units.length,ink,suffix:'واحد'),line('تعداد تراکنش‌ها',entries.length,ink,suffix:'مورد')
+  ]))),
+  const Padding(padding:EdgeInsets.only(top:12,bottom:8),child:Text('توضیح: موجودی صندوق از مجموع تراکنش‌های ثبت‌شده (دریافت منهای پرداخت) محاسبه می‌شود. مطالبات شارژ واحدها جداگانه نمایش داده می‌شود و تا زمان ثبت دریافت، جزو موجودی صندوق نیست.',style:TextStyle(fontSize:12,color:Colors.black54))),
+  FilledButton.icon(onPressed:backup,icon:const Icon(Icons.backup),label:const Text('پشتیبان‌گیری از بیلان و اطلاعات'))
+ ]);
+ Widget line(String title,int value,Color color,{String suffix='تومان'})=>Padding(padding:const EdgeInsets.symmetric(vertical:7),child:Row(children:[Expanded(child:Text(title)),Text(money(value)+' '+suffix,style:TextStyle(fontWeight:FontWeight.bold,color:color))]));
  Future<void> entryDialog()async{
   final title=TextEditingController(),amount=TextEditingController();String kind='expense';
-  await showDialog(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('ثبت درآمد / هزینه'),content:Column(mainAxisSize:MainAxisSize.min,children:[field(title,'شرح'),field(amount,'مبلغ (تومان)',type:TextInputType.number),DropdownButtonFormField<String>(value:kind,items:const[DropdownMenuItem(value:'income',child:Text('درآمد')),DropdownMenuItem(value:'expense',child:Text('هزینه'))],onChanged:(v)=>refresh(()=>kind=v??'expense'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),FilledButton(onPressed:()async{if(title.text.trim().isEmpty||parse(amount.text)<=0)return;entries.add({'title':title.text.trim(),'amount':parse(amount.text),'kind':kind});await save();if(mounted)setState((){});if(ctx.mounted)Navigator.pop(ctx);},child:const Text('ذخیره'))]))));
+  await showDialog(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('ثبت دریافت / پرداخت صندوق'),content:Column(mainAxisSize:MainAxisSize.min,children:[field(title,'شرح تراکنش'),field(amount,'مبلغ (تومان)',type:TextInputType.number),DropdownButtonFormField<String>(value:kind,items:const[DropdownMenuItem(value:'income',child:Text('دریافت / درآمد')),DropdownMenuItem(value:'expense',child:Text('پرداخت / هزینه'))],onChanged:(v)=>refresh(()=>kind=v??'expense'))]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),FilledButton(onPressed:()async{if(title.text.trim().isEmpty||parse(amount.text)<=0){toast('شرح و مبلغ معتبر وارد کنید.');return;}entries.add({'title':title.text.trim(),'amount':parse(amount.text),'kind':kind,'timestamp':DateTime.now().millisecondsSinceEpoch,'source':'manual'});await save();if(mounted)setState((){});if(ctx.mounted)Navigator.pop(ctx);},child:const Text('ثبت در صندوق'))]))));
   title.dispose();amount.dispose();
  }
- Widget morePage()=>ListView(padding:const EdgeInsets.all(16),children:[const Text('امکانات',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),tile('تعیین شارژ همه واحدها','ویرایش گروهی',Icons.price_change,bulkDialog),tile('ثبت درآمد یا هزینه','دفتر مالی',Icons.post_add,entryDialog),tile('مشاهده واحدها','ویرایش اطلاعات',Icons.apartment,()=>setState(()=>tab=1)),const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(16),child:Text('این نسخه برای مدیر ساختمان است. اطلاعات روی همین گوشی ذخیره می‌شود. ورود ساکنان از گوشی دیگر، همگام‌سازی، پیامک و پرداخت اینترنتی نیازمند سرور و اتصال سرویس‌های مربوط است.')))]);
+ Future<void> backup()async{
+  try{final data={'app':'ham-sakhteman','backupVersion':1,'createdAt':DateTime.now().toIso8601String(),'units':units,'entries':entries};final dir=await getTemporaryDirectory();final file=File(dir.path+'/ham-sakhteman-backup-'+DateTime.now().millisecondsSinceEpoch.toString()+'.json');await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data),flush:true);await Share.shareXFiles([XFile(file.path,mimeType:'application/json')],text:'فایل پشتیبان برنامه هم‌ساختمان');}catch(e){toast('تهیه پشتیبان انجام نشد: '+e.toString());}
+ }
+ Future<void> restore()async{
+  try{final pick=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);if(pick==null)return;final bytes=pick.files.single.bytes;if(bytes==null){toast('خواندن فایل انتخاب‌شده ممکن نیست.');return;}final decoded=jsonDecode(utf8.decode(bytes)) as Map<String,dynamic>;if(decoded['app']!='ham-sakhteman'||decoded['units'] is! List||decoded['entries'] is! List){toast('این فایل، پشتیبان معتبر هم‌ساختمان نیست.');return;}
+   final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('بازیابی پشتیبان'),content:const Text('اطلاعات فعلی با اطلاعات داخل فایل جایگزین می‌شود. قبل از ادامه از اطلاعات فعلی پشتیبان بگیرید.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('بازیابی اطلاعات'))]));if(ok!=true)return;
+   units=List<Map<String,dynamic>>.from((decoded['units'] as List).map((e)=>Map<String,dynamic>.from(e)));entries=List<Map<String,dynamic>>.from((decoded['entries'] as List).map((e)=>Map<String,dynamic>.from(e)));await save();if(mounted){setState(()=>tab=0);toast('اطلاعات با موفقیت بازیابی شد.');}
+  }catch(e){toast('بازیابی انجام نشد؛ فایل را بررسی کنید. ('+e.toString()+')');}
+ }
+ Widget morePage()=>ListView(padding:const EdgeInsets.all(16),children:[
+  header('امکانات و پشتیبان‌گیری'),tile('تهیه نسخه پشتیبان','خروجی JSON از واحدها و تمام گردش صندوق',Icons.backup,backup),tile('بازیابی نسخه پشتیبان','بازگرداندن اطلاعات از فایل JSON',Icons.restore,restore),tile('تعیین شارژ همه واحدها','ویرایش گروهی مبلغ شارژ',Icons.price_change,bulkDialog),tile('ثبت دریافت یا پرداخت','افزودن مورد جدید به صندوق',Icons.post_add,entryDialog),tile('مشاهده واحدها','ویرایش اطلاعات و ثبت دریافت شارژ',Icons.apartment,()=>setState(()=>tab=1)),
+  const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(16),child:Text('نسخه فعلی اطلاعات را روی همین گوشی نگه می‌دارد. پشتیبان‌گیری یک فایل JSON قابل نگهداری و انتقال می‌سازد. همگام‌سازی چند گوشی، ورود ساکنان، پیامک و درگاه پرداخت آنلاین هنوز به راه‌اندازی سرور و اتصال سرویس‌های مربوط نیاز دارد.')))
+ ]);
 }
