@@ -166,7 +166,7 @@ class _ManagerState extends State<Manager>{
     pw.Divider(),pw.Text('وضعیت واحدها',style:pw.TextStyle(font:font,fontSize:14)),
     ...units.map((u)=>pw.Text('واحد '+u['number'].toString()+' | '+(u['resident']??'').toString()+' | شارژ '+money(n(u['charge']))+' | پرداخت '+money(n(u['paid'])),style:pw.TextStyle(font:font,fontSize:9))),
     pw.Divider(),pw.Text('قبوض و اسناد',style:pw.TextStyle(font:font,fontSize:14)),
-    ...bills.map((v)=>pw.Text((v['title']??'سند').toString()+' | '+money(n(v['amount']))+' تومان | '+((v['paid']==true)?'تسویه شده':'تسویه نشده'),style:pw.TextStyle(font:font,fontSize:9))),
+    ...bills.map((v)=>pw.Text((v['title']??'سند').toString()+' | '+billMoney(v)+' | '+dateOf(v['timestamp'])+' | '+((v['paid']==true)?'تسویه شده':'تسویه نشده')+(((v['description']??'').toString().isNotEmpty)?' | '+(v['description']??'').toString():''),style:pw.TextStyle(font:font,fontSize:9))),
     pw.Text('این PDF گزارش خواندنی است. برای بازیابی اطلاعات از فایل JSON استفاده کنید.',style:pw.TextStyle(font:font,fontSize:9))
    ]))]));final bytes=await doc.save();final action=await showDialog<String>(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('خروجی گزارش PDF'),content:const Text('گزارش را چگونه دریافت می‌کنید؟'),actions:[TextButton(onPressed:()=>Navigator.pop(c,'share'),child:const Text('ارسال / اشتراک‌گذاری')),FilledButton(onPressed:()=>Navigator.pop(c,'save'),child:const Text('ذخیره روی گوشی'))])));if(action=='share'){await Printing.sharePdf(bytes:bytes,filename:'ham-sakhteman-report.pdf');}else if(action=='save'){final path=await FilePicker.platform.saveFile(dialogTitle:'ذخیره گزارش PDF',fileName:'ham-sakhteman-report.pdf',type:FileType.custom,allowedExtensions:['pdf'],bytes:bytes);if(path!=null)toast('گزارش PDF ذخیره شد.');}
   }catch(e){toast('ساخت PDF انجام نشد: '+e.toString());}
@@ -297,7 +297,58 @@ class _ManagerState extends State<Manager>{
     TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
     FilledButton(onPressed:()async{
      final selectedDate=parseJalaliDate(dateC.text);final value=amountToToman(amount.text,currency);
-     if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\\d{4}/\\d{2}$').hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+     if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\d{4}/\d{2}.hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+     for(final u in units){
+      u['charge']=value;
+      final id=DateTime.now().microsecondsSinceEpoch.toString()+'_'+u['number'].toString();
+      bills.add({'id':id,'title':'شارژ واحد '+u['number'].toString()+' - '+normalizeDigits(period.text.trim()),'description':description.text.trim(),'amount':value,'currency':currency,'kind':'income','type':'charge','unitNumber':u['number'],'timestamp':selectedDate.millisecondsSinceEpoch,'paid':false,'receiptPath':''});
+     }
+     await save();if(mounted)setState(()=>tab=5);if(c.mounted)Navigator.pop(c);toast('صورتحساب شارژ برای '+units.length.toString()+' واحد صادر شد.');
+    },child:const Text('صدور شارژ'))
+   ]
+  ))));
+  amount.dispose();period.dispose();description.dispose();dateC.dispose();
+ }
+ Future<void> billEdit(int i)async{
+  final b=bills[i];final title=ctrl((b['title']??'').toString()),description=ctrl((b['description']??'').toString()),amount=ctrl((b['currency']??'toman')=='rial'?(n(b['amount'])*10).toString():n(b['amount']).toString()),dateC=ctrl(jalaliText(DateTime.fromMillisecondsSinceEpoch(n(b['timestamp']))));
+  String currency=(b['currency']??'toman').toString();
+  await showDialog(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(
+   title:const Text('ویرایش قبض / شارژ'),
+   content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    field(title,'عنوان سند'),field(description,'توضیحات'),field(dateC,'تاریخ صدور شمسی'),field(amount,'مبلغ',type:TextInputType.number),
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>{final next=v??'toman';final current=amountToToman(amount.text,currency);amount.text=next=='rial'?(current*10).toString():current.toString();currency=next;}))
+   ])),
+   actions:[
+    TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
+    FilledButton(onPressed:()async{
+     final selectedDate=parseJalaliDate(dateC.text);final oldAmount=n(b['amount']);final nextAmount=amountToToman(amount.text,currency);
+     if(title.text.trim().isEmpty||nextAmount<=0||selectedDate==null){toast('عنوان، تاریخ شمسی و مبلغ معتبر وارد کنید.');return;}
+     final id=(b['id']??'').toString();b['title']=title.text.trim();b['description']=description.text.trim();b['amount']=nextAmount;b['currency']=currency;b['timestamp']=selectedDate.millisecondsSinceEpoch;
+     final linked=entries.where((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id).toList();
+     if(linked.isNotEmpty){final e=linked.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();e['timestamp']=selectedDate.millisecondsSinceEpoch;if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}
+     else if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}
+     await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);
+    },child:const Text('ذخیره تغییرات'))
+   ]
+  ))));
+  title.dispose();description.dispose();amount.dispose();dateC.dispose();
+ }
+ Future<void> billToggle(int i)async{
+  final b=bills[i];final was=b['paid']==true;final id=(b['id']??b['timestamp']).toString();final kind=(b['kind']??'expense').toString();
+  if(!was){b['paid']=true;b['paidAt']=DateTime.now().millisecondsSinceEpoch;entries.add({'title':(kind=='income'?'دریافت ':'پرداخت ')+(b['title']??'').toString(),'amount':n(b['amount']),'kind':kind,'timestamp':DateTime.now().millisecondsSinceEpoch,'source':'bill','billId':id,'receiptPath':b['receiptPath']??''});if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=n(unit.first['paid'])+n(b['amount']);}}
+  else{b['paid']=false;entries.removeWhere((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id);if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])-n(b['amount'])).clamp(0,1<<60);}}
+  await save();if(mounted)setState((){});
+ }
+ Future<void> billDelete(int i)async{
+  final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('حذف قبض / شارژ'),content:const Text('این سند حذف شود؟ در صورت تسویه، اثر مالی آن نیز از صندوق و حساب واحد حذف می‌شود.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حذف'))]));
+  if(ok==true){final b=bills[i];final id=(b['id']??'').toString();entries.removeWhere((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id);if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])-n(b['amount'])).clamp(0,1<<60);}bills.removeAt(i);await save();if(mounted)setState((){});}
+ }
+ Widget morePage()=>ListView(padding:const EdgeInsets.all(16),children:[
+  header('امکانات و پشتیبان‌گیری'),tile('تهیه گزارش و پشتیبان PDF','گزارش مالی، گردش صندوق و وضعیت واحدها',Icons.picture_as_pdf,backup),tile('خروجی کامل قابل بازیابی','فایل داده JSON برای بازیابی در برنامه',Icons.data_object,backupJson),tile('بازیابی نسخه پشتیبان','بازگرداندن اطلاعات از فایل JSON',Icons.restore,restore),tile('تعیین شارژ همه واحدها','ویرایش گروهی مبلغ شارژ',Icons.price_change,bulkDialog),tile('ثبت دریافت یا پرداخت','افزودن مورد جدید به صندوق',Icons.post_add,entryDialog),tile('مشاهده واحدها','ویرایش اطلاعات و ثبت دریافت شارژ',Icons.apartment,()=>setState(()=>tab=1)),
+  const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(16),child:Text('نسخه فعلی اطلاعات را روی همین گوشی نگه می‌دارد. پشتیبان‌گیری یک فایل JSON قابل نگهداری و انتقال می‌سازد. همگام‌سازی چند گوشی، ورود ساکنان، پیامک و درگاه پرداخت آنلاین هنوز به راه‌اندازی سرور و اتصال سرویس‌های مربوط نیاز دارد.')))
+ ]);
+}
+).hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
      for(final u in units){
       u['charge']=value;
       final id=DateTime.now().microsecondsSinceEpoch.toString()+'_'+u['number'].toString();
