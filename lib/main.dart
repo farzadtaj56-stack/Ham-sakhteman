@@ -40,7 +40,53 @@ class _ManagerState extends State<Manager>{
  int get collected=>bills.any((b)=>b['type']=='charge')?bills.where((b)=>b['type']=='charge'&&b['paid']==true).fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['paid']));
  int get receivable=>(billed-collected).clamp(0,1<<60);
  String money(int v)=>v.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(m)=>m[1]!+',');
- String dateOf(dynamic raw){if(raw==null)return 'تاریخ ثبت نشده';final d=DateTime.fromMillisecondsSinceEpoch(n(raw)).toLocal();return d.year.toString()+'/'+d.month.toString().padLeft(2,'0')+'/'+d.day.toString().padLeft(2,'0')+'  '+d.hour.toString().padLeft(2,'0')+':'+d.minute.toString().padLeft(2,'0');}
+
+ List<int> gregorianToJalali(int gy,int gm,int gd){
+  const gdm=[0,31,59,90,120,151,181,212,243,273,304,334];
+  int jy;
+  if(gy>1600){jy=979;gy-=1600;}else{jy=0;gy-=621;}
+  final gy2=gm>2?gy+1:gy;
+  int days=365*gy+(gy2+3)~/4-(gy2+99)~/100+(gy2+399)~/400-80+gd+gdm[gm-1];
+  jy+=33*(days~/12053);days%=12053;
+  jy+=4*(days~/1461);days%=1461;
+  if(days>365){jy+=(days-1)~/365;days=(days-1)%365;}
+  final jm=days<186?1+days~/31:7+(days-186)~/30;
+  final jd=1+(days<186?days%31:(days-186)%30);
+  return [jy,jm,jd];
+ }
+ DateTime jalaliToGregorian(int jy,int jm,int jd){
+  jy-=979;
+  int days=365*jy+(jy~/33)*8+((jy%33+3)~/4)+78+jd+(jm<7?(jm-1)*31:(jm-7)*30+186);
+  int gy=1600+400*(days~/146097);days%=146097;
+  if(days>36524){gy+=100*((days-1)~/36524);days=(days-1)%36524;if(days>=365)days++;}
+  gy+=4*(days~/1461);days%=1461;
+  if(days>365){gy+=(days-1)~/365;days=(days-1)%365;}
+  int gd=days+1;
+  const md=[31,28,31,30,31,30,31,31,30,31,30,31];
+  final leap=(gy%4==0&&gy%100!=0)||gy%400==0;
+  int gm=1;
+  for(;gm<=12;gm++){final dim=gm==2&&leap?29:md[gm-1];if(gd<=dim)break;gd-=dim;}
+  return DateTime(gy,gm,gd,12);
+ }
+ String two(int v)=>v.toString().padLeft(2,'0');
+ String jalaliText(DateTime d){final j=gregorianToJalali(d.year,d.month,d.day);return j[0].toString()+'/'+two(j[1])+'/'+two(j[2]);}
+ DateTime? parseJalaliDate(String value){
+  final parts=value.trim().replaceAll('-', '/').split('/');
+  if(parts.length!=3)return null;
+  final y=int.tryParse(normalizeDigits(parts[0])),m=int.tryParse(normalizeDigits(parts[1])),d=int.tryParse(normalizeDigits(parts[2]));
+  if(y==null||m==null||d==null||y<1300||y>1500||m<1||m>12||d<1||d>(m<=6?31:(m<=11?30:30)))return null;
+  final g=jalaliToGregorian(y,m,d);final check=gregorianToJalali(g.year,g.month,g.day);
+  if(check[0]!=y||check[1]!=m||check[2]!=d)return null;
+  return g;
+ }
+ String normalizeDigits(String s){
+  const fa='۰۱۲۳۴۵۶۷۸۹',ar='٠١٢٣٤٥٦٧٨٩';
+  for(int i=0;i<10;i++){s=s.replaceAll(fa[i],i.toString()).replaceAll(ar[i],i.toString());}
+  return s;
+ }
+ String dateOf(dynamic raw){if(raw==null)return 'تاریخ ثبت نشده';final d=DateTime.fromMillisecondsSinceEpoch(n(raw)).toLocal();return jalaliText(d)+'  '+two(d.hour)+':'+two(d.minute);}
+ String billMoney(Map<String,dynamic> b){final amount=n(b['amount']);return (b['currency']??'toman')=='rial'?money(amount*10)+' ریال':money(amount)+' تومان';}
+
  void toast(String s){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  String get buildingName=>(buildings.firstWhere((x)=>(x['id']??'').toString()==activeBuildingId,orElse:()=>{'name':'ساختمان من'})['name']??'ساختمان من').toString();
  Future<void> buildingDialog({String? id})async{final idx=id==null?-1:buildings.indexWhere((x)=>(x['id']??'').toString()==id);final c=ctrl(idx<0?'':(buildings[idx]['name']??'').toString());await showDialog(context:context,builder:(ctx)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:Text(idx<0?'ثبت ساختمان جدید':'ویرایش نام ساختمان'),content:field(c,'نام ساختمان'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),FilledButton(onPressed:()async{if(c.text.trim().isEmpty){toast('نام ساختمان را وارد کنید.');return;}if(idx<0){final newId=DateTime.now().microsecondsSinceEpoch.toString();buildings.add({'id':newId,'name':c.text.trim(),'units':List.generate(12,(i)=>{'number':i+1,'owner':'','resident':'','phone':'','charge':1200000,'paid':0}),'entries':<Map<String,dynamic>>[],'bills':<Map<String,dynamic>>[]});activeBuildingId=newId;_activateBuilding();}else{buildings[idx]['name']=c.text.trim();}await save();if(mounted)setState(()=>tab=0);if(ctx.mounted)Navigator.pop(ctx);},child:const Text('ذخیره'))])));c.dispose();}
@@ -67,7 +113,8 @@ class _ManagerState extends State<Manager>{
  ]);
  TextEditingController ctrl(String value)=>TextEditingController(text:value);
  Widget field(TextEditingController c,String label,{TextInputType type=TextInputType.text})=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,keyboardType:type,decoration:InputDecoration(labelText:label,border:const OutlineInputBorder(),isDense:true)));
- int parse(String s)=>int.tryParse(s.replaceAll(',','').replaceAll('٬','').trim())??0;
+ int parse(String s)=>int.tryParse(normalizeDigits(s).replaceAll(',','').replaceAll('٬','').replaceAll('،','').trim())??0;
+ int amountToToman(String raw,String currency){final v=parse(raw);return currency=='rial'?(v/10).round():v;}
  Future<void> unitDialog(int i)async{
   final u=units[i];final owner=ctrl(u['owner']??'');final resident=ctrl(u['resident']??'');final phone=ctrl(u['phone']??'');final charge=ctrl(u['charge'].toString());final paidC=ctrl(u['paid'].toString());
   await showDialog(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:Text('ویرایش واحد '+u['number'].toString()),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(owner,'نام مالک'),field(resident,'نام ساکن / مستأجر'),field(phone,'شماره موبایل',type:TextInputType.phone),field(charge,'شارژ ماهانه (تومان)',type:TextInputType.number),field(paidC,'مجموع پرداخت‌شده تا امروز (تومان)',type:TextInputType.number)])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{
@@ -172,13 +219,130 @@ class _ManagerState extends State<Manager>{
    );
   }
  Widget drawerItem(String label,int page,IconData icon)=>ListTile(dense:true,leading:Icon(icon,size:20),title:Text(label,style:const TextStyle(fontSize:13)),onTap:(){Navigator.pop(context);if(label=='ثبت دریافت یا هزینه'){setState(()=>tab=2);Future.delayed(const Duration(milliseconds:180),entryDialog);}else if(label=='ثبت قبض جدید'||label=='صدور قبض یا شارژ'){issueHub();}else setState(()=>tab=page);});
- Widget billPage()=>ListView(padding:const EdgeInsets.all(16),children:[Row(children:[Expanded(child:header('قبوض ساختمان')),IconButton(onPressed:billDialog,icon:const Icon(Icons.add_circle,color:blue,size:30))]),Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(16),child:Text('مجموع قبوض ثبت‌شده: '+money(bills.fold(0,(s,b)=>s+n(b['amount'])))+' تومان'))),if(bills.isEmpty)const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(20),child:Text('هنوز قبضی ثبت نشده است.'))),...bills.asMap().entries.toList().reversed.map((x)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.receipt_long,color:blue),title:Text((x.value['title']??'قبض').toString()),subtitle:Text(dateOf(x.value['timestamp'])+' • '+((x.value['paid']==true)?'تسویه شده':'تسویه نشده')),trailing:Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[Text(money(n(x.value['amount']))+' تومان'),IconButton(icon:const Icon(Icons.edit_outlined,color:blue),onPressed:()=>billEdit(x.key))]),onTap:()=>billToggle(x.key),onLongPress:()=>billDelete(x.key))))]);
- Future<void> issueHub()async{final choice=await showModalBottomSheet<String>(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[ListTile(leading:const Icon(Icons.receipt_long,color:blue),title:const Text('صدور قبض'),subtitle:const Text('ثبت سند بدهکار یا بستانکار'),onTap:()=>Navigator.pop(c,'bill')),ListTile(leading:const Icon(Icons.price_change,color:green),title:const Text('صدور شارژ'),subtitle:const Text('تعیین شارژ و صدور صورتحساب برای واحدها'),onTap:()=>Navigator.pop(c,'charge'))]))));if(choice=='bill')billDialog();if(choice=='charge')chargeDialog();}
- Future<void> billDialog()async{final title=ctrl(''),amount=ctrl('');String kind='expense';XFile? photo;await showDialog(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('صدور قبض بدهکار / بستانکار'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(title,'عنوان قبض یا شرح سند'),field(amount,'مبلغ (تومان)',type:TextInputType.number),DropdownButtonFormField<String>(value:kind,items:const[DropdownMenuItem(value:'expense',child:Text('بدهکار ساختمان (هزینه)')),DropdownMenuItem(value:'income',child:Text('بستانکار ساختمان (درآمد)'))],onChanged:(v)=>refresh(()=>kind=v??'expense')),Wrap(spacing:4,children:[TextButton.icon(onPressed:()async{final x=await ImagePicker().pickImage(source:ImageSource.camera,imageQuality:82);if(x!=null)refresh(()=>photo=x);},icon:const Icon(Icons.camera_alt),label:const Text('دوربین')),TextButton.icon(onPressed:()async{final x=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:82);if(x!=null)refresh(()=>photo=x);},icon:const Icon(Icons.photo_library),label:const Text('گالری'))])])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{if(title.text.trim().isEmpty||parse(amount.text)<=0){toast('عنوان و مبلغ معتبر وارد کنید.');return;}String? receiptPath;if(photo!=null){final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/receipts');await folder.create(recursive:true);final ext=photo!.name.contains('.')?photo!.name.split('.').last:'jpg';receiptPath=(await File(photo!.path).copy(folder.path+'/receipt_'+DateTime.now().microsecondsSinceEpoch.toString()+'.'+ext)).path;}final id=DateTime.now().microsecondsSinceEpoch.toString();bills.add({'id':id,'title':title.text.trim(),'amount':parse(amount.text),'kind':kind,'timestamp':DateTime.now().millisecondsSinceEpoch,'paid':false,'receiptPath':receiptPath??''});await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);},child:const Text('صدور سند'))]))));title.dispose();amount.dispose();}
- Future<void> chargeDialog()async{final amount=ctrl(units.isEmpty?'0':n(units.first['charge']).toString());final period=ctrl(DateTime.now().year.toString()+'/'+DateTime.now().month.toString().padLeft(2,'0'));await showDialog(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('صدور شارژ واحدها'),content:Column(mainAxisSize:MainAxisSize.min,children:[field(period,'دوره (سال/ماه)'),field(amount,'مبلغ شارژ هر واحد (تومان)',type:TextInputType.number),const Text('برای هر واحد یک صورتحساب پرداخت‌نشده ایجاد می‌شود.',style:TextStyle(fontSize:12,color:Colors.black54))]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{final value=parse(amount.text);if(value<=0||units.isEmpty){toast('مبلغ شارژ معتبر نیست.');return;}for(final u in units){u['charge']=value;final id=DateTime.now().microsecondsSinceEpoch.toString()+'_'+u['number'].toString();bills.add({'id':id,'title':'شارژ واحد '+u['number'].toString()+' - '+period.text.trim(),'amount':value,'kind':'income','type':'charge','unitNumber':u['number'],'timestamp':DateTime.now().millisecondsSinceEpoch,'paid':false,'receiptPath':''});}await save();if(mounted)setState(()=>tab=5);if(c.mounted)Navigator.pop(c);toast('صورتحساب شارژ برای '+units.length.toString()+' واحد صادر شد.');},child:const Text('صدور شارژ'))])));amount.dispose();period.dispose();}
- Future<void> billEdit(int i)async{final b=bills[i];final title=ctrl((b['title']??'').toString()),amount=ctrl(n(b['amount']).toString());await showDialog(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('ویرایش قبض / صورتحساب'),content:Column(mainAxisSize:MainAxisSize.min,children:[field(title,'شرح قبض'),field(amount,'مبلغ (تومان)',type:TextInputType.number)]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{if(title.text.trim().isEmpty||parse(amount.text)<=0){toast('شرح و مبلغ معتبر وارد کنید.');return;}final id=(b['id']??'').toString();final oldAmount=n(b['amount']);final nextAmount=parse(amount.text);b['title']=title.text.trim();b['amount']=nextAmount;final entry=entries.where((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id).toList();if(entry.isNotEmpty){final e=entry.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}else if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);},child:const Text('ذخیره تغییرات'))])));title.dispose();amount.dispose();}
- Future<void> billToggle(int i)async{final b=bills[i];final was=b['paid']==true;final id=(b['id']??b['timestamp']).toString();final kind=(b['kind']??'expense').toString();if(!was){b['paid']=true;b['paidAt']=DateTime.now().millisecondsSinceEpoch;entries.add({'title':(kind=='income'?'دریافت ':'پرداخت ')+(b['title']??'').toString(),'amount':n(b['amount']),'kind':kind,'timestamp':DateTime.now().millisecondsSinceEpoch,'source':'bill','billId':id,'receiptPath':b['receiptPath']??''});if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=n(unit.first['paid'])+n(b['amount']);}}else{b['paid']=false;entries.removeWhere((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id);if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])-n(b['amount'])).clamp(0,1<<60);}}await save();if(mounted)setState((){});}
- Future<void> billDelete(int i)async{final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('حذف قبض / سند'),content:const Text('این سند حذف شود؟ در صورت تسویه، اثر مالی آن نیز از صندوق برداشته می‌شود.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حذف'))]));if(ok==true){final b=bills[i];final id=(b['id']??'').toString();entries.removeWhere((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id);if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])-n(b['amount'])).clamp(0,1<<60);}bills.removeAt(i);await save();if(mounted)setState((){});}}
+
+ Widget billPage()=>ListView(padding:const EdgeInsets.all(16),children:[
+  Row(children:[Expanded(child:header('قبوض و شارژهای صادرشده')),IconButton(onPressed:issueHub,icon:const Icon(Icons.add_circle,color:blue,size:30))]),
+  Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(16),child:Text('تعداد اسناد: ${bills.length}  •  جمع مبالغ: '+money(bills.fold(0,(s,b)=>s+n(b['amount'])))+' تومان'))),
+  if(bills.isEmpty)const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(20),child:Text('هنوز قبض یا شارژی صادر نشده است.'))),
+  ...bills.asMap().entries.toList().reversed.map((x){
+   final b=x.value;final isCharge=b['type']=='charge';final desc=(b['description']??'').toString();
+   return Card(color:Colors.white,elevation:0,child:ListTile(
+    leading:CircleAvatar(backgroundColor:(isCharge?green:blue).withOpacity(.12),child:Icon(isCharge?Icons.price_change:Icons.receipt_long,color:isCharge?green:blue)),
+    title:Text((b['title']??(isCharge?'شارژ':'قبض')).toString()),
+    subtitle:Text((isCharge?'شارژ':'قبض')+' • '+dateOf(b['timestamp'])+' • '+((b['paid']==true)?'تسویه شده':'تسویه نشده')+(desc.isNotEmpty?'\\n'+desc:''),maxLines:3,overflow:TextOverflow.ellipsis),
+    isThreeLine:desc.isNotEmpty,
+    trailing:PopupMenuButton<String>(onSelected:(v){if(v=='edit')billEdit(x.key);if(v=='delete')billDelete(x.key);if(v=='status')billToggle(x.key);},itemBuilder:(c)=>[
+     const PopupMenuItem(value:'edit',child:Text('ویرایش سند')),
+     const PopupMenuItem(value:'delete',child:Text('حذف سند')),
+     PopupMenuItem(value:'status',child:Text(b['paid']==true?'لغو تسویه':'ثبت تسویه'))
+    ],child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[Text(billMoney(b),style:const TextStyle(fontWeight:FontWeight.bold,color:ink)),const Icon(Icons.more_vert,size:18)])),
+    onTap:()=>billToggle(x.key),
+   ));
+  })
+ ]);
+ Future<void> issueHub()async{
+  final choice=await showModalBottomSheet<String>(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+   ListTile(leading:const Icon(Icons.receipt_long,color:blue),title:const Text('صدور قبض'),subtitle:const Text('ثبت سند بدهکار یا بستانکار'),onTap:()=>Navigator.pop(c,'bill')),
+   ListTile(leading:const Icon(Icons.price_change,color:green),title:const Text('صدور شارژ'),subtitle:const Text('صدور صورتحساب برای واحدها'),onTap:()=>Navigator.pop(c,'charge'))
+  ]))));
+  if(choice=='bill')billDialog();if(choice=='charge')chargeDialog();
+ }
+ Future<void> billDialog()async{
+  final title=ctrl(''),description=ctrl(''),amount=ctrl(''),dateC=ctrl(jalaliText(DateTime.now()));
+  String kind='expense',currency='toman';XFile? photo;
+  await showDialog(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(
+   title:const Text('صدور قبض بدهکار / بستانکار'),
+   content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    field(title,'عنوان قبض'),
+    field(description,'توضیحات'),
+    field(dateC,'تاریخ صدور شمسی (مثلاً ۱۴۰۵/۱۰/۱۱)'),
+    field(amount,'مبلغ',type:TextInputType.number),
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>currency=v??'toman')),
+    const SizedBox(height:8),
+    DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'نوع سند',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'expense',child:Text('بدهکار ساختمان (هزینه)')),DropdownMenuItem(value:'income',child:Text('بستانکار ساختمان (درآمد)'))],onChanged:(v)=>refresh(()=>kind=v??'expense')),
+    Wrap(spacing:4,children:[
+     TextButton.icon(onPressed:()async{final x=await ImagePicker().pickImage(source:ImageSource.camera,imageQuality:82);if(x!=null)refresh(()=>photo=x);},icon:const Icon(Icons.camera_alt),label:const Text('دوربین')),
+     TextButton.icon(onPressed:()async{final x=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:82);if(x!=null)refresh(()=>photo=x);},icon:const Icon(Icons.photo_library),label:const Text('گالری'))
+    ])
+   ])),
+   actions:[
+    TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
+    FilledButton(onPressed:()async{
+     final selectedDate=parseJalaliDate(dateC.text);final value=amountToToman(amount.text,currency);
+     if(title.text.trim().isEmpty||value<=0||selectedDate==null){toast('عنوان، تاریخ شمسی معتبر و مبلغ را وارد کنید.');return;}
+     String? receiptPath;
+     if(photo!=null){final dir=await getApplicationDocumentsDirectory();final folder=Directory(dir.path+'/receipts');await folder.create(recursive:true);final ext=photo!.name.contains('.')?photo!.name.split('.').last:'jpg';receiptPath=(await File(photo!.path).copy(folder.path+'/receipt_'+DateTime.now().microsecondsSinceEpoch.toString()+'.'+ext)).path;}
+     final id=DateTime.now().microsecondsSinceEpoch.toString();
+     bills.add({'id':id,'title':title.text.trim(),'description':description.text.trim(),'amount':value,'currency':currency,'kind':kind,'timestamp':selectedDate.millisecondsSinceEpoch,'paid':false,'receiptPath':receiptPath??''});
+     await save();if(mounted)setState(()=>tab=5);if(c.mounted)Navigator.pop(c);
+    },child:const Text('صدور سند'))
+   ]
+  ))));
+  title.dispose();description.dispose();amount.dispose();dateC.dispose();
+ }
+ Future<void> chargeDialog()async{
+  final amount=ctrl(units.isEmpty?'0':n(units.first['charge']).toString()),period=ctrl(jalaliText(DateTime.now()).substring(0,7)),description=ctrl(''),dateC=ctrl(jalaliText(DateTime.now()));
+  String currency='toman';
+  await showDialog(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(
+   title:const Text('صدور شارژ واحدها'),
+   content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    field(period,'دوره شارژ (سال/ماه شمسی)'),
+    field(dateC,'تاریخ صدور شمسی'),
+    field(description,'توضیحات'),
+    field(amount,'مبلغ شارژ هر واحد',type:TextInputType.number),
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>currency=v??'toman')),
+    const Text('برای هر واحد یک صورتحساب پرداخت‌نشده ایجاد می‌شود.',style:TextStyle(fontSize:12,color:Colors.black54))
+   ])),
+   actions:[
+    TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
+    FilledButton(onPressed:()async{
+     final selectedDate=parseJalaliDate(dateC.text);final value=amountToToman(amount.text,currency);
+     if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\\d{4}/\\d{2}$').hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+     for(final u in units){
+      u['charge']=value;
+      final id=DateTime.now().microsecondsSinceEpoch.toString()+'_'+u['number'].toString();
+      bills.add({'id':id,'title':'شارژ واحد '+u['number'].toString()+' - '+normalizeDigits(period.text.trim()),'description':description.text.trim(),'amount':value,'currency':currency,'kind':'income','type':'charge','unitNumber':u['number'],'timestamp':selectedDate.millisecondsSinceEpoch,'paid':false,'receiptPath':''});
+     }
+     await save();if(mounted)setState(()=>tab=5);if(c.mounted)Navigator.pop(c);toast('صورتحساب شارژ برای '+units.length.toString()+' واحد صادر شد.');
+    },child:const Text('صدور شارژ'))
+   ]
+  ))));
+  amount.dispose();period.dispose();description.dispose();dateC.dispose();
+ }
+ Future<void> billEdit(int i)async{
+  final b=bills[i];final title=ctrl((b['title']??'').toString()),description=ctrl((b['description']??'').toString()),amount=ctrl((b['currency']??'toman')=='rial'?(n(b['amount'])*10).toString():n(b['amount']).toString()),dateC=ctrl(jalaliText(DateTime.fromMillisecondsSinceEpoch(n(b['timestamp']))));
+  String currency=(b['currency']??'toman').toString();
+  await showDialog(context:context,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(
+   title:const Text('ویرایش قبض / شارژ'),
+   content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    field(title,'عنوان سند'),field(description,'توضیحات'),field(dateC,'تاریخ صدور شمسی'),field(amount,'مبلغ',type:TextInputType.number),
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>currency=v??'toman'))
+   ])),
+   actions:[
+    TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
+    FilledButton(onPressed:()async{
+     final selectedDate=parseJalaliDate(dateC.text);final oldAmount=n(b['amount']);final nextAmount=amountToToman(amount.text,currency);
+     if(title.text.trim().isEmpty||nextAmount<=0||selectedDate==null){toast('عنوان، تاریخ شمسی و مبلغ معتبر وارد کنید.');return;}
+     final id=(b['id']??'').toString();b['title']=title.text.trim();b['description']=description.text.trim();b['amount']=nextAmount;b['currency']=currency;b['timestamp']=selectedDate.millisecondsSinceEpoch;
+     final linked=entries.where((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id).toList();
+     if(linked.isNotEmpty){final e=linked.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();e['timestamp']=selectedDate.millisecondsSinceEpoch;if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}
+     else if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}
+     await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);
+    },child:const Text('ذخیره تغییرات'))
+   ]
+  ))));
+  title.dispose();description.dispose();amount.dispose();dateC.dispose();
+ }
+ Future<void> billToggle(int i)async{
+  final b=bills[i];final was=b['paid']==true;final id=(b['id']??b['timestamp']).toString();final kind=(b['kind']??'expense').toString();
+  if(!was){b['paid']=true;b['paidAt']=DateTime.now().millisecondsSinceEpoch;entries.add({'title':(kind=='income'?'دریافت ':'پرداخت ')+(b['title']??'').toString(),'amount':n(b['amount']),'kind':kind,'timestamp':DateTime.now().millisecondsSinceEpoch,'source':'bill','billId':id,'receiptPath':b['receiptPath']??''});if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=n(unit.first['paid'])+n(b['amount']);}}
+  else{b['paid']=false;entries.removeWhere((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id);if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])-n(b['amount'])).clamp(0,1<<60);}}
+  await save();if(mounted)setState((){});
+ }
+ Future<void> billDelete(int i)async{
+  final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('حذف قبض / شارژ'),content:const Text('این سند حذف شود؟ در صورت تسویه، اثر مالی آن نیز از صندوق و حساب واحد حذف می‌شود.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حذف'))]));
+  if(ok==true){final b=bills[i];final id=(b['id']??'').toString();entries.removeWhere((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id);if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])-n(b['amount'])).clamp(0,1<<60);}bills.removeAt(i);await save();if(mounted)setState((){});}
+ }
  Widget morePage()=>ListView(padding:const EdgeInsets.all(16),children:[
   header('امکانات و پشتیبان‌گیری'),tile('تهیه گزارش و پشتیبان PDF','گزارش مالی، گردش صندوق و وضعیت واحدها',Icons.picture_as_pdf,backup),tile('خروجی کامل قابل بازیابی','فایل داده JSON برای بازیابی در برنامه',Icons.data_object,backupJson),tile('بازیابی نسخه پشتیبان','بازگرداندن اطلاعات از فایل JSON',Icons.restore,restore),tile('تعیین شارژ همه واحدها','ویرایش گروهی مبلغ شارژ',Icons.price_change,bulkDialog),tile('ثبت دریافت یا پرداخت','افزودن مورد جدید به صندوق',Icons.post_add,entryDialog),tile('مشاهده واحدها','ویرایش اطلاعات و ثبت دریافت شارژ',Icons.apartment,()=>setState(()=>tab=1)),
   const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(16),child:Text('نسخه فعلی اطلاعات را روی همین گوشی نگه می‌دارد. پشتیبان‌گیری یک فایل JSON قابل نگهداری و انتقال می‌سازد. همگام‌سازی چند گوشی، ورود ساکنان، پیامک و درگاه پرداخت آنلاین هنوز به راه‌اندازی سرور و اتصال سرویس‌های مربوط نیاز دارد.')))
