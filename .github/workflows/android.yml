@@ -52,7 +52,7 @@ jobs:
           """
               if "val keystoreProperties = Properties()" not in s:
                   s = prefix + s
-              anchor = "\\n}\\n\\nflutter {"
+              anchor = "\n}\n\nflutter {"
               signing = '''
               signingConfigs {
                   create("release") {
@@ -86,7 +86,7 @@ jobs:
           """
               if "def keystoreProperties = new Properties()" not in s:
                   s = prefix + s
-              anchor = "\\n}\\n\\nflutter {"
+              anchor = "\n}\n\nflutter {"
               signing = '''
               signingConfigs {
                   release {
