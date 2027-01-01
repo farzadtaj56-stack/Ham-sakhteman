@@ -297,7 +297,7 @@ class _ManagerState extends State<Manager>{
     TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
     FilledButton(onPressed:()async{
      final selectedDate=parseJalaliDate(dateC.text);final value=amountToToman(amount.text,currency);
-     if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\d{4}/\d{2}.hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+     if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\d{4}/\d{2}){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
      chargeBillsIssued=true;
      for(final u in units){
       u['charge']=value;
@@ -350,6 +350,7 @@ class _ManagerState extends State<Manager>{
  ]);
 }
 ).hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+     chargeBillsIssued=true;
      for(final u in units){
       u['charge']=value;
       final id=DateTime.now().microsecondsSinceEpoch.toString()+'_'+u['number'].toString();
@@ -368,7 +369,7 @@ class _ManagerState extends State<Manager>{
    title:const Text('ویرایش قبض / شارژ'),
    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
     field(title,'عنوان سند'),field(description,'توضیحات'),field(dateC,'تاریخ صدور شمسی'),field(amount,'مبلغ',type:TextInputType.number),
-    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>currency=v??'toman'))
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v){refresh((){final next=v??'toman';final current=amountToToman(amount.text,currency);amount.text=next=='rial'?(current*10).toString():current.toString();currency=next;});})
    ])),
    actions:[
     TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
@@ -377,8 +378,8 @@ class _ManagerState extends State<Manager>{
      if(title.text.trim().isEmpty||nextAmount<=0||selectedDate==null){toast('عنوان، تاریخ شمسی و مبلغ معتبر وارد کنید.');return;}
      final id=(b['id']??'').toString();b['title']=title.text.trim();b['description']=description.text.trim();b['amount']=nextAmount;b['currency']=currency;b['timestamp']=selectedDate.millisecondsSinceEpoch;
      final linked=entries.where((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id).toList();
-     if(linked.isNotEmpty){final e=linked.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();e['timestamp']=selectedDate.millisecondsSinceEpoch;if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}
-     else if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}
+     if(linked.isNotEmpty){final e=linked.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();e['timestamp']=selectedDate.millisecondsSinceEpoch;}
+     if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty){unit.first['charge']=nextAmount;if(b['paid']==true)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}
      await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);
     },child:const Text('ذخیره تغییرات'))
    ]
