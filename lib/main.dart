@@ -18,7 +18,7 @@ class App extends StatelessWidget{
 }
 class Manager extends StatefulWidget{const Manager({super.key});@override State<Manager> createState()=>_ManagerState();}
 class _ManagerState extends State<Manager>{
- int tab=0;bool loading=true;List<Map<String,dynamic>> units=[];List<Map<String,dynamic>> entries=[];List<Map<String,dynamic>> bills=[];List<Map<String,dynamic>> buildings=[];String activeBuildingId='';
+ int tab=0;bool loading=true;List<Map<String,dynamic>> units=[];List<Map<String,dynamic>> entries=[];List<Map<String,dynamic>> bills=[];List<Map<String,dynamic>> buildings=[];String activeBuildingId='';bool chargeBillsIssued=false;
  @override void initState(){super.initState();load();}
  int n(dynamic v)=>(v as num?)?.toInt()??0;
  Future<void> load()async{
@@ -31,13 +31,13 @@ class _ManagerState extends State<Manager>{
   _activateBuilding();
   if(mounted)setState(()=>loading=false);
  }
- void _activateBuilding(){final b=buildings.firstWhere((x)=>(x['id']??'').toString()==activeBuildingId,orElse:()=>buildings.first);units=List<Map<String,dynamic>>.from((b['units'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e)));entries=List<Map<String,dynamic>>.from((b['entries'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e)));bills=List<Map<String,dynamic>>.from((b['bills'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e)));}
- Future<void> save()async{final i=buildings.indexWhere((x)=>(x['id']??'').toString()==activeBuildingId);if(i>=0){buildings[i]['units']=units;buildings[i]['entries']=entries;buildings[i]['bills']=bills;}final p=await SharedPreferences.getInstance();await p.setString('buildings_v1',jsonEncode(buildings));await p.setString('active_building_v1',activeBuildingId);}
+ void _activateBuilding(){final b=buildings.firstWhere((x)=>(x['id']??'').toString()==activeBuildingId,orElse:()=>buildings.first);chargeBillsIssued=b['chargeBillsIssued']==true||(b['bills'] as List? ?? []).any((v)=>v is Map&&v['type']=='charge');units=List<Map<String,dynamic>>.from((b['units'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e)));entries=List<Map<String,dynamic>>.from((b['entries'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e)));bills=List<Map<String,dynamic>>.from((b['bills'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e)));}
+ Future<void> save()async{final i=buildings.indexWhere((x)=>(x['id']??'').toString()==activeBuildingId);if(i>=0){buildings[i]['units']=units;buildings[i]['entries']=entries;buildings[i]['bills']=bills;buildings[i]['chargeBillsIssued']=chargeBillsIssued;}final p=await SharedPreferences.getInstance();await p.setString('buildings_v1',jsonEncode(buildings));await p.setString('active_building_v1',activeBuildingId);}
  int get incomes=>entries.where((e)=>e['kind']=='income').fold(0,(s,e)=>s+n(e['amount']));
  int get costs=>entries.where((e)=>e['kind']=='expense').fold(0,(s,e)=>s+n(e['amount']));
  int get balance=>incomes-costs;
- int get billed=>bills.any((b)=>b['type']=='charge')?bills.where((b)=>b['type']=='charge').fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['charge']));
- int get collected=>bills.any((b)=>b['type']=='charge')?bills.where((b)=>b['type']=='charge'&&b['paid']==true).fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['paid']));
+ int get billed=>(chargeBillsIssued||bills.any((b)=>b['type']=='charge'))?bills.where((b)=>b['type']=='charge').fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['charge']));
+ int get collected=>(chargeBillsIssued||bills.any((b)=>b['type']=='charge'))?bills.where((b)=>b['type']=='charge'&&b['paid']==true).fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['paid']));
  int get receivable=>(billed-collected).clamp(0,1<<60);
  String money(int v)=>v.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(m)=>m[1]!+',');
 
@@ -298,6 +298,7 @@ class _ManagerState extends State<Manager>{
     FilledButton(onPressed:()async{
      final selectedDate=parseJalaliDate(dateC.text);final value=amountToToman(amount.text,currency);
      if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\d{4}/\d{2}.hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+     chargeBillsIssued=true;
      for(final u in units){
       u['charge']=value;
       final id=DateTime.now().microsecondsSinceEpoch.toString()+'_'+u['number'].toString();
@@ -325,8 +326,8 @@ class _ManagerState extends State<Manager>{
      if(title.text.trim().isEmpty||nextAmount<=0||selectedDate==null){toast('عنوان، تاریخ شمسی و مبلغ معتبر وارد کنید.');return;}
      final id=(b['id']??'').toString();b['title']=title.text.trim();b['description']=description.text.trim();b['amount']=nextAmount;b['currency']=currency;b['timestamp']=selectedDate.millisecondsSinceEpoch;
      final linked=entries.where((e)=>e['source']=='bill'&&(e['billId']??'').toString()==id).toList();
-     if(linked.isNotEmpty){final e=linked.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();e['timestamp']=selectedDate.millisecondsSinceEpoch;if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}
-     else if(b['type']=='charge'&&b['paid']==true){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}
+     if(linked.isNotEmpty){final e=linked.first;e['amount']=nextAmount;e['title']=(b['kind']=='income'?'دریافت ':'پرداخت ')+title.text.trim();e['timestamp']=selectedDate.millisecondsSinceEpoch;}
+     if(b['type']=='charge'){final unit=units.where((u)=>n(u['number'])==n(b['unitNumber'])).toList();if(unit.isNotEmpty){unit.first['charge']=nextAmount;if(b['paid']==true)unit.first['paid']=(n(unit.first['paid'])+nextAmount-oldAmount).clamp(0,1<<60);}}
      await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);
     },child:const Text('ذخیره تغییرات'))
    ]
