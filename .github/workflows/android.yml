@@ -25,7 +25,7 @@ jobs:
           p = Path("android/settings.gradle.kts")
           s = p.read_text()
           s2, count = re.subn(
-              r'(id\\(["\\']com\\.android\\.application["\\']\\)\\s+version\\s+["\\'])9\\.[^"\\']+(["\\'])',
+              r"""(id\\(["']com\\.android\\.application["']\\)\\s+version\\s+["'])9\\.[^"']+(["'])""",
               r'\\g<1>8.11.1\\2',
               s,
           )
