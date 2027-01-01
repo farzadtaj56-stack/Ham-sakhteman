@@ -121,12 +121,49 @@ class _ManagerState extends State<Manager>{
    units=List<Map<String,dynamic>>.from((decoded['units'] as List).map((e)=>Map<String,dynamic>.from(e)));entries=List<Map<String,dynamic>>.from((decoded['entries'] as List).map((e)=>Map<String,dynamic>.from(e)));bills=decoded['bills'] is List?List<Map<String,dynamic>>.from((decoded['bills'] as List).map((e)=>Map<String,dynamic>.from(e))):[];await save();if(mounted){setState(()=>tab=0);toast('اطلاعات با موفقیت بازیابی شد.');}
   }catch(e){toast('بازیابی انجام نشد؛ فایل را بررسی کنید. ('+e.toString()+')');}
  }
- Widget appDrawer()=>Drawer(width:310,child:SafeArea(child:Column(children:[Container(width:double.infinity,padding:const EdgeInsets.all(20),decoration:const BoxDecoration(gradient:LinearGradient(colors:[Color(0xFF1D4ED8),Color(0xFF7C3AED)])),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(Icons.apartment,color:Colors.white,size:32),SizedBox(height:8),Text('هم‌ساختمان',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:20)),Text('سامانه مدیریت ساختمان',style:TextStyle(color:Colors.white70))])),Expanded(child:ListView(padding:const EdgeInsets.symmetric(vertical:8),children:[
-  ExpansionTile initiallyExpanded:true leading:const Icon(Icons.dashboard_outlined,color:blue),title:const Text('صفحه اصلی'),children:[drawerItem('نمای کلی ساختمان',0,Icons.home_outlined)],),
-  ExpansionTile leading:const Icon(Icons.apartment,color:blue),title:const Text('ساختمان من'),children:[drawerItem('واحدها و ساکنان',1,Icons.people_outline),drawerItem('شارژ ماهانه واحدها',1,Icons.price_change),drawerItem('امکانات و مشخصات ساختمان',4,Icons.settings_outlined)],),
-  ExpansionTile leading:const Icon(Icons.account_balance_wallet_outlined,color:blue),title:const Text('مالی'),children:[drawerItem('صندوق و گردش مالی',2,Icons.wallet),drawerItem('بیلان و گزارش مالی',3,Icons.assessment_outlined),drawerItem('ثبت دریافت یا هزینه',2,Icons.add_card),drawerItem('پشتیبان‌گیری و بازیابی',4,Icons.backup)],),
-  ExpansionTile leading:const Icon(Icons.receipt_long_outlined,color:blue),title:const Text('قبوض'),children:[drawerItem('فهرست قبوض',5,Icons.receipt_long),drawerItem('ثبت قبض جدید',5,Icons.add_circle_outline)],),
- ]))])));
+ Widget appDrawer(){
+   return Drawer(
+    width:310,
+    child:SafeArea(
+     child:Column(children:[
+      Container(
+       width:double.infinity,
+       padding:const EdgeInsets.all(20),
+       decoration:const BoxDecoration(gradient:LinearGradient(colors:[Color(0xFF1D4ED8),Color(0xFF7C3AED)])),
+       child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Icon(Icons.apartment,color:Colors.white,size:32),
+        SizedBox(height:8),
+        Text('هم‌ساختمان',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,fontSize:20)),
+        Text('سامانه مدیریت ساختمان',style:TextStyle(color:Colors.white70))
+       ]),
+      ),
+      Expanded(
+       child:ListView(
+        padding:const EdgeInsets.symmetric(vertical:8),
+        children:[
+         ExpansionTile(initiallyExpanded:true,leading:const Icon(Icons.dashboard_outlined,color:blue),title:const Text('صفحه اصلی'),children:[drawerItem('نمای کلی ساختمان',0,Icons.home_outlined)]),
+         ExpansionTile(leading:const Icon(Icons.apartment,color:blue),title:const Text('ساختمان من'),children:[
+          drawerItem('واحدها و ساکنان',1,Icons.people_outline),
+          drawerItem('شارژ ماهانه واحدها',1,Icons.price_change),
+          drawerItem('امکانات و مشخصات ساختمان',4,Icons.settings_outlined),
+         ]),
+         ExpansionTile(leading:const Icon(Icons.account_balance_wallet_outlined,color:blue),title:const Text('مالی'),children:[
+          drawerItem('صندوق و گردش مالی',2,Icons.wallet),
+          drawerItem('بیلان و گزارش مالی',3,Icons.assessment_outlined),
+          drawerItem('ثبت دریافت یا هزینه',2,Icons.add_card),
+          drawerItem('پشتیبان‌گیری و بازیابی',4,Icons.backup),
+         ]),
+         ExpansionTile(leading:const Icon(Icons.receipt_long_outlined,color:blue),title:const Text('قبوض'),children:[
+          drawerItem('فهرست قبوض',5,Icons.receipt_long),
+          drawerItem('ثبت قبض جدید',5,Icons.add_circle_outline),
+         ]),
+        ],
+       ),
+      ),
+     ]),
+    ),
+   );
+  }
  Widget drawerItem(String label,int page,IconData icon)=>ListTile(dense:true leading:Icon(icon,size:20),title:Text(label,style:const TextStyle(fontSize:13)),onTap:(){Navigator.pop(context);if(label=='ثبت دریافت یا هزینه'){setState(()=>tab=2);Future.delayed(const Duration(milliseconds:180),entryDialog);}else if(label=='ثبت قبض جدید'){setState(()=>tab=5);Future.delayed(const Duration(milliseconds:180),billDialog);}else setState(()=>tab=page);});
  Widget billPage()=>ListView(padding:const EdgeInsets.all(16),children:[Row(children:[Expanded(child:header('قبوض ساختمان')),IconButton(onPressed:billDialog,icon:const Icon(Icons.add_circle,color:blue,size:30))]),Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(16),child:Text('مجموع قبوض ثبت‌شده: '+money(bills.fold(0,(s,b)=>s+n(b['amount'])))+' تومان'))),if(bills.isEmpty)const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(20),child:Text('هنوز قبضی ثبت نشده است.'))),...bills.asMap().entries.toList().reversed.map((x)=>Card(color:Colors.white,elevation:0,child:ListTile(leading:const Icon(Icons.receipt_long,color:blue),title:Text((x.value['title']??'قبض').toString()),subtitle:Text(dateOf(x.value['timestamp'])+' • '+((x.value['paid']==true)?'پرداخت شده':'پرداخت نشده')),trailing:Text(money(n(x.value['amount']))+' تومان'),onTap:()=>billToggle(x.key),onLongPress:()=>billDelete(x.key))))]);
  Future<void> billDialog()async{final title=ctrl(''),amount=ctrl('');await showDialog(context:context,builder:(c)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('ثبت قبض ساختمان'),content:Column(mainAxisSize:MainAxisSize.min,children:[field(title,'عنوان قبض (آب، برق، گاز و...)'),field(amount,'مبلغ (تومان)',type:TextInputType.number)]),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),FilledButton(onPressed:()async{if(title.text.trim().isEmpty||parse(amount.text)<=0){toast('عنوان و مبلغ معتبر وارد کنید.');return;}bills.add({'id':DateTime.now().microsecondsSinceEpoch.toString(),'title':title.text.trim(),'amount':parse(amount.text),'timestamp':DateTime.now().millisecondsSinceEpoch,'paid':false});await save();if(mounted)setState((){});if(c.mounted)Navigator.pop(c);},child:const Text('ثبت قبض'))])));title.dispose();amount.dispose();}
