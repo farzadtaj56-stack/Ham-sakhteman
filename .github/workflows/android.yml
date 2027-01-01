@@ -17,8 +17,6 @@ jobs:
           channel: stable
       - name: Generate Android platform files
         run: flutter create --platforms=android --org ir.hamsakhteman .
-      - name: Set Android compile SDK
-        run: sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' android/app/build.gradle
       - name: Install dependencies
         run: flutter pub get
       - name: Build release APK
