@@ -297,7 +297,7 @@ class _ManagerState extends State<Manager>{
     TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
     FilledButton(onPressed:()async{
      final selectedDate=parseJalaliDate(dateC.text);final value=amountToToman(amount.text,currency);
-     if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\d{4}/\d{2}){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
+      if(value<=0||units.isEmpty||selectedDate==null||!RegExp(r'^\d{4}/\d{2}$').hasMatch(normalizeDigits(period.text.trim()))){toast('دوره، تاریخ شمسی و مبلغ را درست وارد کنید.');return;}
      chargeBillsIssued=true;
      for(final u in units){
       u['charge']=value;
