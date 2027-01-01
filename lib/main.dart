@@ -36,9 +36,9 @@ class _ManagerState extends State<Manager>{
  int get incomes=>entries.where((e)=>e['kind']=='income').fold(0,(s,e)=>s+n(e['amount']));
  int get costs=>entries.where((e)=>e['kind']=='expense').fold(0,(s,e)=>s+n(e['amount']));
  int get balance=>incomes-costs;
- int get billed=>units.fold(0,(s,u)=>s+n(u['charge']));
- int get collected=>units.fold(0,(s,u)=>s+n(u['paid']));
- int get receivable=>units.fold(0,(s,u)=>s+(n(u['charge'])-n(u['paid'])).clamp(0,1<<60).toInt());
+ int get billed=>bills.any((b)=>b['type']=='charge')?bills.where((b)=>b['type']=='charge').fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['charge']));
+ int get collected=>bills.any((b)=>b['type']=='charge')?bills.where((b)=>b['type']=='charge'&&b['paid']==true).fold(0,(s,b)=>s+n(b['amount'])):units.fold(0,(s,u)=>s+n(u['paid']));
+ int get receivable=>(billed-collected).clamp(0,1<<60);
  String money(int v)=>v.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'),(m)=>m[1]!+',');
  String dateOf(dynamic raw){if(raw==null)return 'تاریخ ثبت نشده';final d=DateTime.fromMillisecondsSinceEpoch(n(raw)).toLocal();return d.year.toString()+'/'+d.month.toString().padLeft(2,'0')+'/'+d.day.toString().padLeft(2,'0')+'  '+d.hour.toString().padLeft(2,'0')+':'+d.minute.toString().padLeft(2,'0');}
  void toast(String s){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
