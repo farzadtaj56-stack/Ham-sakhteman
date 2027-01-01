@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 const blue=Color(0xFF3157D5), ink=Color(0xFF172554), green=Color(0xFF059669), red=Color(0xFFDC562E);
 void main()=>runApp(const App());
@@ -15,16 +18,16 @@ class App extends StatelessWidget{
 }
 class Manager extends StatefulWidget{const Manager({super.key});@override State<Manager> createState()=>_ManagerState();}
 class _ManagerState extends State<Manager>{
- int tab=0;bool loading=true;List<Map<String,dynamic>> units=[];List<Map<String,dynamic>> entries=[];
+ int tab=0;bool loading=true;List<Map<String,dynamic>> units=[];List<Map<String,dynamic>> entries=[];List<Map<String,dynamic>> bills=[];
  @override void initState(){super.initState();load();}
  int n(dynamic v)=>(v as num?)?.toInt()??0;
  Future<void> load()async{
-  final p=await SharedPreferences.getInstance();final a=p.getString('units_v2'),b=p.getString('entries_v2');
+  final p=await SharedPreferences.getInstance();final a=p.getString('units_v2'),b=p.getString('entries_v2'),d=p.getString('bills_v1');
   units=a==null?List.generate(12,(i)=>{'number':i+1,'owner':'','resident':'','phone':'','charge':1200000,'paid':0}):List<Map<String,dynamic>>.from((jsonDecode(a) as List).map((e)=>Map<String,dynamic>.from(e)));
-  entries=b==null?[]:List<Map<String,dynamic>>.from((jsonDecode(b) as List).map((e)=>Map<String,dynamic>.from(e)));
+  entries=b==null?[]:List<Map<String,dynamic>>.from((jsonDecode(b) as List).map((e)=>Map<String,dynamic>.from(e)));bills=d==null?[]:List<Map<String,dynamic>>.from((jsonDecode(d) as List).map((e)=>Map<String,dynamic>.from(e)));
   if(mounted)setState(()=>loading=false);
  }
- Future<void> save()async{final p=await SharedPreferences.getInstance();await p.setString('units_v2',jsonEncode(units));await p.setString('entries_v2',jsonEncode(entries));}
+ Future<void> save()async{final p=await SharedPreferences.getInstance();await p.setString('units_v2',jsonEncode(units));await p.setString('entries_v2',jsonEncode(entries));await p.setString('bills_v1',jsonEncode(bills));}
  int get incomes=>entries.where((e)=>e['kind']=='income').fold(0,(s,e)=>s+n(e['amount']));
  int get costs=>entries.where((e)=>e['kind']=='expense').fold(0,(s,e)=>s+n(e['amount']));
  int get balance=>incomes-costs;
@@ -35,8 +38,8 @@ class _ManagerState extends State<Manager>{
  String dateOf(dynamic raw){if(raw==null)return 'تاریخ ثبت نشده';final d=DateTime.fromMillisecondsSinceEpoch(n(raw)).toLocal();return d.year.toString()+'/'+d.month.toString().padLeft(2,'0')+'/'+d.day.toString().padLeft(2,'0')+'  '+d.hour.toString().padLeft(2,'0')+':'+d.minute.toString().padLeft(2,'0');}
  void toast(String s){if(!mounted)return;ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  @override Widget build(BuildContext context){
-  final pages=[home(),unitPage(),cashPage(),balanceSheet(),morePage()];
-  return Directionality(textDirection:TextDirection.rtl,child:Scaffold(appBar:AppBar(backgroundColor:Colors.white,title:const Row(children:[Icon(Icons.apartment,color:blue),SizedBox(width:8),Text('هم‌ساختمان',style:TextStyle(color:ink,fontWeight:FontWeight.bold))])),body:loading?const Center(child:CircularProgressIndicator()):SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
+  final pages=[home(),unitPage(),cashPage(),balanceSheet(),morePage(),billPage()];
+  return Directionality(textDirection:TextDirection.rtl,child:Scaffold(drawer:appDrawer(),appBar:AppBar(backgroundColor:Colors.white,leading:Builder(builder:(c)=>IconButton(icon:const Icon(Icons.menu,color:ink),onPressed:()=>Scaffold.of(c).openDrawer())),title:const Row(children:[Icon(Icons.apartment,color:blue),SizedBox(width:8),Text('هم‌ساختمان',style:TextStyle(color:ink,fontWeight:FontWeight.bold))])),body:loading?const Center(child:CircularProgressIndicator()):SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab<5?tab:4,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
    NavigationDestination(icon:Icon(Icons.home_outlined),label:'خانه'),NavigationDestination(icon:Icon(Icons.people_outline),label:'واحدها'),NavigationDestination(icon:Icon(Icons.account_balance_wallet_outlined),label:'صندوق'),NavigationDestination(icon:Icon(Icons.assessment_outlined),label:'بیلان'),NavigationDestination(icon:Icon(Icons.grid_view),label:'بیشتر') ])));
  }
  Widget stat(String title,int value,Color color,{String unit='تومان'})=>Expanded(child:Card(color:Colors.white,elevation:0,child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(Icons.account_balance_wallet,color:color),const SizedBox(height:5),Text(title,style:const TextStyle(fontSize:12)),Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17,color:ink)),Text(unit,style:const TextStyle(fontSize:11,color:Colors.black54))]))));
@@ -97,16 +100,28 @@ class _ManagerState extends State<Manager>{
   title.dispose();amount.dispose();
  }
  Future<void> backup()async{
-  try{final data={'app':'ham-sakhteman','backupVersion':1,'createdAt':DateTime.now().toIso8601String(),'units':units,'entries':entries};final dir=await getTemporaryDirectory();final file=File(dir.path+'/ham-sakhteman-backup-'+DateTime.now().millisecondsSinceEpoch.toString()+'.json');await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data),flush:true);await Share.shareXFiles([XFile(file.path,mimeType:'application/json')],text:'فایل پشتیبان برنامه هم‌ساختمان');}catch(e){toast('تهیه پشتیبان انجام نشد: '+e.toString());}
+  try{final font=await PdfGoogleFonts.notoNaskhArabicRegular();final doc=pw.Document();doc.addPage(pw.MultiPage(build:(ctx)=>[
+   pw.Directionality(textDirection:pw.TextDirection.rtl,child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+    pw.Text('گزارش و پشتیبان مالی ساختمان هم‌ساختمان',style:pw.TextStyle(font:font,fontSize:18)),pw.SizedBox(height:8),pw.Text('تاریخ تهیه: '+DateTime.now().toString(),style:pw.TextStyle(font:font,fontSize:9)),pw.Divider(),
+    pw.Text('خلاصه مالی',style:pw.TextStyle(font:font,fontSize:14)),
+    ...[['موجودی صندوق',balance],['مجموع دریافت‌ها',incomes],['مجموع پرداخت‌ها',costs],['مطالبات شارژ',receivable],['تعداد واحدها',units.length],['تعداد تراکنش‌ها',entries.length],['تعداد قبوض',bills.length]].map((x)=>pw.Padding(padding:const pw.EdgeInsets.symmetric(vertical:3),child:pw.Text(x[0].toString()+': '+money(x[1] as int),style:pw.TextStyle(font:font,fontSize:10)))),pw.Divider(),
+    pw.Text('گردش صندوق',style:pw.TextStyle(font:font,fontSize:14)),
+    ...entries.map((e)=>pw.Padding(padding:const pw.EdgeInsets.symmetric(vertical:3),child:pw.Text((e['kind']=='income'?'دریافت: ':'پرداخت: ')+(e['title']??'').toString()+' | '+money(n(e['amount']))+' تومان | '+dateOf(e['timestamp']),style:pw.TextStyle(font:font,fontSize:9)))),pw.Divider(),
+    pw.Text('وضعیت واحدها',style:pw.TextStyle(font:font,fontSize:14)),
+    ...units.map((u)=>pw.Text('واحد '+u['number'].toString()+' | '+(u['resident']??'').toString()+' | شارژ '+money(n(u['charge']))+' | پرداخت '+money(n(u['paid'])),style:pw.TextStyle(font:font,fontSize:9))),
+    pw.Text('یادآوری: این PDF گزارش قابل مطالعه است. برای بازیابی اطلاعات در برنامه، فایل پشتیبان JSON را نیز از بخش پشتیبان‌گیری دریافت کنید.',style:pw.TextStyle(font:font,fontSize:9))
+   ]))]));await Printing.sharePdf(bytes:await doc.save(),filename:'ham-sakhteman-report.pdf');}catch(e){toast('ساخت PDF انجام نشد: '+e.toString());}
  }
+ Future<void> backupJson()async{try{final data={'app':'ham-sakhteman','backupVersion':2,'createdAt':DateTime.now().toIso8601String(),'units':units,'entries':entries,'bills':bills};final dir=await getTemporaryDirectory();final file=File(dir.path+'/ham-sakhteman-data-'+DateTime.now().millisecondsSinceEpoch.toString()+'.json');await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data),flush:true);await Share.shareXFiles([XFile(file.path,mimeType:'application/json')],text:'نسخه قابل بازیابی اطلاعات هم‌ساختمان');}catch(e){toast('خروجی اطلاعات انجام نشد: '+e.toString());}}
+ 
  Future<void> restore()async{
   try{final pick=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);if(pick==null)return;final bytes=pick.files.single.bytes;if(bytes==null){toast('خواندن فایل انتخاب‌شده ممکن نیست.');return;}final decoded=jsonDecode(utf8.decode(bytes)) as Map<String,dynamic>;if(decoded['app']!='ham-sakhteman'||decoded['units'] is! List||decoded['entries'] is! List){toast('این فایل، پشتیبان معتبر هم‌ساختمان نیست.');return;}
    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('بازیابی پشتیبان'),content:const Text('اطلاعات فعلی با اطلاعات داخل فایل جایگزین می‌شود. قبل از ادامه از اطلاعات فعلی پشتیبان بگیرید.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('بازیابی اطلاعات'))]));if(ok!=true)return;
-   units=List<Map<String,dynamic>>.from((decoded['units'] as List).map((e)=>Map<String,dynamic>.from(e)));entries=List<Map<String,dynamic>>.from((decoded['entries'] as List).map((e)=>Map<String,dynamic>.from(e)));await save();if(mounted){setState(()=>tab=0);toast('اطلاعات با موفقیت بازیابی شد.');}
+   units=List<Map<String,dynamic>>.from((decoded['units'] as List).map((e)=>Map<String,dynamic>.from(e)));entries=List<Map<String,dynamic>>.from((decoded['entries'] as List).map((e)=>Map<String,dynamic>.from(e)));bills=decoded['bills'] is List?List<Map<String,dynamic>>.from((decoded['bills'] as List).map((e)=>Map<String,dynamic>.from(e))):[];await save();if(mounted){setState(()=>tab=0);toast('اطلاعات با موفقیت بازیابی شد.');}
   }catch(e){toast('بازیابی انجام نشد؛ فایل را بررسی کنید. ('+e.toString()+')');}
  }
  Widget morePage()=>ListView(padding:const EdgeInsets.all(16),children:[
-  header('امکانات و پشتیبان‌گیری'),tile('تهیه نسخه پشتیبان','خروجی JSON از واحدها و تمام گردش صندوق',Icons.backup,backup),tile('بازیابی نسخه پشتیبان','بازگرداندن اطلاعات از فایل JSON',Icons.restore,restore),tile('تعیین شارژ همه واحدها','ویرایش گروهی مبلغ شارژ',Icons.price_change,bulkDialog),tile('ثبت دریافت یا پرداخت','افزودن مورد جدید به صندوق',Icons.post_add,entryDialog),tile('مشاهده واحدها','ویرایش اطلاعات و ثبت دریافت شارژ',Icons.apartment,()=>setState(()=>tab=1)),
+  header('امکانات و پشتیبان‌گیری'),tile('تهیه گزارش و پشتیبان PDF','گزارش مالی، گردش صندوق و وضعیت واحدها',Icons.picture_as_pdf,backup),tile('خروجی کامل قابل بازیابی','فایل داده JSON برای بازیابی در برنامه',Icons.data_object,backupJson),tile('بازیابی نسخه پشتیبان','بازگرداندن اطلاعات از فایل JSON',Icons.restore,restore),tile('تعیین شارژ همه واحدها','ویرایش گروهی مبلغ شارژ',Icons.price_change,bulkDialog),tile('ثبت دریافت یا پرداخت','افزودن مورد جدید به صندوق',Icons.post_add,entryDialog),tile('مشاهده واحدها','ویرایش اطلاعات و ثبت دریافت شارژ',Icons.apartment,()=>setState(()=>tab=1)),
   const Card(color:Colors.white,child:Padding(padding:EdgeInsets.all(16),child:Text('نسخه فعلی اطلاعات را روی همین گوشی نگه می‌دارد. پشتیبان‌گیری یک فایل JSON قابل نگهداری و انتقال می‌سازد. همگام‌سازی چند گوشی، ورود ساکنان، پیامک و درگاه پرداخت آنلاین هنوز به راه‌اندازی سرور و اتصال سرویس‌های مربوط نیاز دارد.')))
  ]);
 }
