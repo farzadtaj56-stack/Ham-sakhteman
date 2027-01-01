@@ -257,7 +257,7 @@ class _ManagerState extends State<Manager>{
     field(description,'توضیحات'),
     field(dateC,'تاریخ صدور شمسی (مثلاً ۱۴۰۵/۱۰/۱۱)'),
     field(amount,'مبلغ',type:TextInputType.number),
-    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>currency=v??'toman')),
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v){refresh((){final next=v??'toman';final current=amountToToman(amount.text,currency);amount.text=next=='rial'?(current*10).toString():current.toString();currency=next;});}),
     const SizedBox(height:8),
     DropdownButtonFormField<String>(value:kind,decoration:const InputDecoration(labelText:'نوع سند',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'expense',child:Text('بدهکار ساختمان (هزینه)')),DropdownMenuItem(value:'income',child:Text('بستانکار ساختمان (درآمد)'))],onChanged:(v)=>refresh(()=>kind=v??'expense')),
     Wrap(spacing:4,children:[
@@ -316,7 +316,7 @@ class _ManagerState extends State<Manager>{
    title:const Text('ویرایش قبض / شارژ'),
    content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
     field(title,'عنوان سند'),field(description,'توضیحات'),field(dateC,'تاریخ صدور شمسی'),field(amount,'مبلغ',type:TextInputType.number),
-    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v)=>refresh(()=>{final next=v??'toman';final current=amountToToman(amount.text,currency);amount.text=next=='rial'?(current*10).toString():current.toString();currency=next;}))
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'واحد پول',border:OutlineInputBorder()),items:const[DropdownMenuItem(value:'toman',child:Text('تومان')),DropdownMenuItem(value:'rial',child:Text('ریال'))],onChanged:(v){refresh((){final next=v??'toman';final current=amountToToman(amount.text,currency);amount.text=next=='rial'?(current*10).toString():current.toString();currency=next;});})
    ])),
    actions:[
     TextButton(onPressed:()=>Navigator.pop(c),child:const Text('انصراف')),
